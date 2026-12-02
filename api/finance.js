@@ -1,4 +1,4 @@
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 
 const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 
@@ -72,6 +72,37 @@ export default async function handler(req, res) {
                 success: true,
                 message: 'تم الحفظ بنجاح سحابياً',
                 data: newItem
+            });
+        }
+
+        if (req.method === 'DELETE') {
+            const targetId = req.query?.id || rawBody?.id;
+            if (!targetId) {
+                return res.status(400).json({ success: false, message: 'معرّف العنصر (id) مطلوب للحذف النهائي' });
+            }
+
+            const collectionsToCheck = (requestedType && allowedTypes.includes(requestedType))
+                ? [requestedType]
+                : ['revenues', 'expenses'];
+
+            const idConditions = [{ id: String(targetId) }];
+            if (ObjectId.isValid(String(targetId))) {
+                idConditions.push({ _id: new ObjectId(String(targetId)) });
+            }
+
+            let deletedCount = 0;
+            for (const colName of collectionsToCheck) {
+                const result = await db.collection(colName).deleteOne({ $or: idConditions });
+                deletedCount += result.deletedCount || 0;
+                if (deletedCount > 0) break;
+            }
+
+            return res.status(200).json({
+                success: true,
+                deletedCount,
+                message: deletedCount > 0
+                    ? 'تم الحذف النهائي من قاعدة البيانات بنجاح'
+                    : 'السجل غير موجود في قاعدة البيانات'
             });
         }
 
