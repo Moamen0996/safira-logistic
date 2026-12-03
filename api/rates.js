@@ -48,14 +48,17 @@ export default async function handler(req, res) {
                 }
             }
 
-            // لا نستبدل المصفوفة بـ [] إلا إذا كانت مصفوفة صريحة؛ وإلا نحتفظ بالقديمة
-            const nextRates = Array.isArray(body.rates)
-                ? body.rates
-                : (Array.isArray(currentConfig?.rates) ? currentConfig.rates : []);
+            const existingRates = Array.isArray(currentConfig?.rates) ? currentConfig.rates : [];
+            const existingCourierRates = Array.isArray(currentConfig?.courierRates) ? currentConfig.courierRates : [];
 
-            const nextCourierRates = Array.isArray(body.courierRates)
+            // منع تصفير المصفوفات بالغلط، مع السماح بالتفريغ الصريح عند الحذف الكامل فقط
+            const nextRates = (Array.isArray(body.rates) && (body.rates.length > 0 || body.allowEmptyRates === true))
+                ? body.rates
+                : existingRates;
+
+            const nextCourierRates = (Array.isArray(body.courierRates) && (body.courierRates.length > 0 || body.allowEmptyCourierRates === true))
                 ? body.courierRates
-                : (Array.isArray(currentConfig?.courierRates) ? currentConfig.courierRates : []);
+                : existingCourierRates;
 
             await collection.updateOne(
                 { type: 'shipping_rates_config' },
