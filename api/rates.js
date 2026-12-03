@@ -11,6 +11,10 @@ export default async function handler(req, res) {
         return res.status(200).end();
     }
 
+    if (!uri) {
+        return res.status(500).json({ success: false, message: 'MONGODB_URI غير مضبوط في متغيرات البيئة' });
+    }
+
     let client;
     try {
         client = new MongoClient(uri);
@@ -20,7 +24,11 @@ export default async function handler(req, res) {
 
         if (req.method === 'GET') {
             const data = await collection.findOne({ type: 'shipping_rates_config' });
-            return res.status(200).json(data || { rates: [], courierRates: [] });
+            return res.status(200).json({
+                rates: Array.isArray(data?.rates) ? data.rates : [],
+                courierRates: Array.isArray(data?.courierRates) ? data.courierRates : [],
+                updatedAt: data?.updatedAt || null
+            });
         }
 
         if (req.method === 'POST') {
@@ -30,28 +38,43 @@ export default async function handler(req, res) {
             }
             body = body || {};
 
-            // حماية ضد التكرار السريع (أقل من 0.6 ثانية)
             const currentConfig = await collection.findOne({ type: 'shipping_rates_config' });
+
+            // حماية ضد التكرار اللحظي جداً (أقل من 250ms) فقط
             if (currentConfig && currentConfig.updatedAt) {
                 const timeDiff = Date.now() - new Date(currentConfig.updatedAt).getTime();
-                if (timeDiff < 600) {
-                    return res.status(200).json({ success: true, message: "تم تجاهل الطلب المكرر السريع" });
+                if (timeDiff < 250) {
+                    return res.status(200).json({ success: true, message: "تم تجاهل الطلب المكرر اللحظي" });
                 }
             }
 
+            // لا نستبدل المصفوفة بـ [] إلا إذا كانت مصفوفة صريحة؛ وإلا نحتفظ بالقديمة
+            const nextRates = Array.isArray(body.rates)
+                ? body.rates
+                : (Array.isArray(currentConfig?.rates) ? currentConfig.rates : []);
+
+            const nextCourierRates = Array.isArray(body.courierRates)
+                ? body.courierRates
+                : (Array.isArray(currentConfig?.courierRates) ? currentConfig.courierRates : []);
+
             await collection.updateOne(
                 { type: 'shipping_rates_config' },
-                { 
-                    $set: { 
-                        rates: Array.isArray(body.rates) ? body.rates : [], 
-                        courierRates: Array.isArray(body.courierRates) ? body.courierRates : [],
+                {
+                    $set: {
+                        rates: nextRates,
+                        courierRates: nextCourierRates,
                         updatedAt: new Date()
-                    } 
+                    }
                 },
                 { upsert: true }
             );
 
-            return res.status(200).json({ success: true, message: "تم الحفظ سحابياً بنجاح" });
+            return res.status(200).json({
+                success: true,
+                message: "تم الحفظ سحابياً بنجاح",
+                ratesCount: nextRates.length,
+                courierRatesCount: nextCourierRates.length
+            });
         }
 
         return res.status(405).json({ success: false, message: 'Method not allowed' });
