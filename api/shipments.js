@@ -209,9 +209,10 @@ if (req.method === 'PUT') {
     if (body.note !== undefined) updateData.notes = body.note;
     if (updateData.notes === undefined) updateData.notes = old.notes || '';
 
-    if (updateData.courierAssigned || updateData.courier || updateData.deliveryAgent) {
-        updateData.status = 'مع المندوب';
-    }
+   const hasExplicitStatus = typeof body.status === 'string' && body.status.trim() !== '';
+if (!hasExplicitStatus && (updateData.courierAssigned || updateData.courier || updateData.deliveryAgent)) {
+    updateData.status = 'مع المندوب';
+}
 
     delete updateData._id;
     delete updateData.id;
