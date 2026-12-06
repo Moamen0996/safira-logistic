@@ -165,7 +165,7 @@ export default async function handler(req, res) {
 // 4. تعديل الشحنة (PUT) - نسخة متوافقة + حماية الـ history والمحذوف
 if (req.method === 'PUT') {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    const rawId = req.query.id || body.id || body._id || body.code;
+  const rawId = req.query.id || body.id || body._id || body.code || body.orderId || body.shipmentId || body.waybill;
 
     if (!rawId) {
         return res.status(400).json({ success: false, message: 'رقم الشحنة مطلوب للتعديل' });
