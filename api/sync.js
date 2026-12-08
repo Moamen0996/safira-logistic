@@ -5,7 +5,7 @@ const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
 
     if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -25,9 +25,13 @@ export default async function handler(req, res) {
             const doc = await syncCollection.findOne({ singletonKey: 'main_db' });
             const data = doc && doc.data && typeof doc.data === 'object' ? { ...doc.data } : {};
 
-            if (!Array.isArray(data.statusRules)) {
+            if (!Array.isArray(data.statusRules) || data.statusRules.length === 0) {
                 const ratesDoc = await ratesCollection.findOne({ type: 'shipping_rates_config' });
-                data.statusRules = Array.isArray(ratesDoc?.statusRules) ? ratesDoc.statusRules : [];
+                if (Array.isArray(ratesDoc?.statusRules) && ratesDoc.statusRules.length > 0) {
+                    data.statusRules = ratesDoc.statusRules;
+                } else if (!Array.isArray(data.statusRules)) {
+                    data.statusRules = [];
+                }
             }
 
             return res.status(200).json(data);
@@ -46,10 +50,11 @@ export default async function handler(req, res) {
                 : {};
 
             const mergedData = { ...existingData, ...body };
+            const explicitRulesUpdate =
+                body.allowEmptyStatusRules === true || body.clearStatusRules === true;
 
-            // الحفاظ على statusRules الحالية إذا لم يتم إرسالها صراحةً، أو تحديثها/تفريغها عند إرسالها
             if (Array.isArray(body.statusRules)) {
-                if (body.statusRules.length > 0 || body.allowEmptyStatusRules === true || body.clearStatusRules === true) {
+                if (body.statusRules.length > 0 || explicitRulesUpdate) {
                     mergedData.statusRules = body.statusRules;
                 } else if (Array.isArray(existingData.statusRules)) {
                     mergedData.statusRules = existingData.statusRules;
@@ -68,6 +73,14 @@ export default async function handler(req, res) {
                 { $set: { data: mergedData, updatedAt: new Date() } },
                 { upsert: true }
             );
+
+            if (Array.isArray(body.statusRules) && (body.statusRules.length > 0 || explicitRulesUpdate)) {
+                await ratesCollection.updateOne(
+                    { type: 'shipping_rates_config' },
+                    { $set: { statusRules: mergedData.statusRules, updatedAt: new Date() } },
+                    { upsert: true }
+                );
+            }
 
             return res.status(200).json({ success: true, message: 'تمت المزامنة بنجاح' });
         }
