@@ -8,26 +8,67 @@ export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
     if (req.method === 'OPTIONS') return res.status(200).end();
-    
+
+    if (!uri) {
+        return res.status(500).json({ success: false, message: 'MONGODB_URI غير مضبوط في متغيرات البيئة' });
+    }
+
     let client;
     try {
         client = new MongoClient(uri);
         await client.connect();
         const db = client.db('safira');
-        const collection = db.collection('main_sync');
+        const syncCollection = db.collection('main_sync');
+        const ratesCollection = db.collection('rates');
 
         if (req.method === 'GET') {
-            let doc = await collection.findOne({ singletonKey: 'main_db' });
-            return res.status(200).json(doc ? doc.data : {});
+            const doc = await syncCollection.findOne({ singletonKey: 'main_db' });
+            const data = doc && doc.data && typeof doc.data === 'object' ? { ...doc.data } : {};
+
+            if (!Array.isArray(data.statusRules)) {
+                const ratesDoc = await ratesCollection.findOne({ type: 'shipping_rates_config' });
+                data.statusRules = Array.isArray(ratesDoc?.statusRules) ? ratesDoc.statusRules : [];
+            }
+
+            return res.status(200).json(data);
         }
 
         if (req.method === 'POST') {
-            const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-            await collection.updateOne(
+            let body = req.body;
+            if (typeof body === 'string') {
+                try { body = JSON.parse(body); } catch (e) { body = {}; }
+            }
+            body = body && typeof body === 'object' ? body : {};
+
+            const existingDoc = await syncCollection.findOne({ singletonKey: 'main_db' });
+            const existingData = existingDoc && existingDoc.data && typeof existingDoc.data === 'object'
+                ? existingDoc.data
+                : {};
+
+            const mergedData = { ...existingData, ...body };
+
+            // الحفاظ على statusRules الحالية إذا لم يتم إرسالها صراحةً، أو تحديثها/تفريغها عند إرسالها
+            if (Array.isArray(body.statusRules)) {
+                if (body.statusRules.length > 0 || body.allowEmptyStatusRules === true || body.clearStatusRules === true) {
+                    mergedData.statusRules = body.statusRules;
+                } else if (Array.isArray(existingData.statusRules)) {
+                    mergedData.statusRules = existingData.statusRules;
+                } else {
+                    mergedData.statusRules = [];
+                }
+            } else if (Array.isArray(existingData.statusRules)) {
+                mergedData.statusRules = existingData.statusRules;
+            }
+
+            delete mergedData.allowEmptyStatusRules;
+            delete mergedData.clearStatusRules;
+
+            await syncCollection.updateOne(
                 { singletonKey: 'main_db' },
-                { $set: { data: body, updatedAt: new Date() } },
+                { $set: { data: mergedData, updatedAt: new Date() } },
                 { upsert: true }
             );
+
             return res.status(200).json({ success: true, message: 'تمت المزامنة بنجاح' });
         }
 
