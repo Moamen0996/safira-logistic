@@ -5,7 +5,7 @@ const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
 
     if (req.method === 'OPTIONS') {
         return res.status(200).end();
@@ -21,13 +21,23 @@ export default async function handler(req, res) {
         await client.connect();
         const db = client.db('safira');
         const collection = db.collection('rates');
+        const syncCollection = db.collection('main_sync');
 
         if (req.method === 'GET') {
             const data = await collection.findOne({ type: 'shipping_rates_config' });
+            let statusRules = Array.isArray(data?.statusRules) ? data.statusRules : [];
+
+            if (statusRules.length === 0) {
+                const syncDoc = await syncCollection.findOne({ singletonKey: 'main_db' });
+                if (Array.isArray(syncDoc?.data?.statusRules) && syncDoc.data.statusRules.length > 0) {
+                    statusRules = syncDoc.data.statusRules;
+                }
+            }
+
             return res.status(200).json({
                 rates: Array.isArray(data?.rates) ? data.rates : [],
                 courierRates: Array.isArray(data?.courierRates) ? data.courierRates : [],
-                statusRules: Array.isArray(data?.statusRules) ? data.statusRules : [],
+                statusRules,
                 updatedAt: data?.updatedAt || null
             });
         }
@@ -41,8 +51,10 @@ export default async function handler(req, res) {
 
             const currentConfig = await collection.findOne({ type: 'shipping_rates_config' });
 
-            // حماية ضد التكرار اللحظي جداً (أقل من 250ms) فقط
-            if (currentConfig && currentConfig.updatedAt) {
+            const explicitRulesUpdate =
+                body.allowEmptyStatusRules === true || body.clearStatusRules === true;
+
+            if (currentConfig && currentConfig.updatedAt && !explicitRulesUpdate && !(Array.isArray(body.statusRules) && body.statusRules.length > 0)) {
                 const timeDiff = Date.now() - new Date(currentConfig.updatedAt).getTime();
                 if (timeDiff < 250) {
                     return res.status(200).json({ success: true, message: "تم تجاهل الطلب المكرر اللحظي" });
@@ -61,7 +73,7 @@ export default async function handler(req, res) {
                 ? body.courierRates
                 : existingCourierRates;
 
-            const nextStatusRules = (Array.isArray(body.statusRules) && (body.statusRules.length > 0 || body.allowEmptyStatusRules === true || body.clearStatusRules === true))
+            const nextStatusRules = (Array.isArray(body.statusRules) && (body.statusRules.length > 0 || explicitRulesUpdate))
                 ? body.statusRules
                 : existingStatusRules;
 
@@ -78,6 +90,14 @@ export default async function handler(req, res) {
                 { upsert: true }
             );
 
+            if (Array.isArray(body.statusRules) && (body.statusRules.length > 0 || explicitRulesUpdate)) {
+                await syncCollection.updateOne(
+                    { singletonKey: 'main_db' },
+                    { $set: { 'data.statusRules': nextStatusRules, updatedAt: new Date() } },
+                    { upsert: true }
+                );
+            }
+
             return res.status(200).json({
                 success: true,
                 message: "تم الحفظ سحابياً بنجاح",
@@ -88,7 +108,6 @@ export default async function handler(req, res) {
         }
 
         return res.status(405).json({ success: false, message: 'Method not allowed' });
-
     } catch (error) {
         console.error("Rates API Error:", error);
         return res.status(500).json({ success: false, message: 'خطأ في الاتصال بقاعدة البيانات', error: error.message });
