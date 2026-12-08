@@ -27,6 +27,7 @@ export default async function handler(req, res) {
             return res.status(200).json({
                 rates: Array.isArray(data?.rates) ? data.rates : [],
                 courierRates: Array.isArray(data?.courierRates) ? data.courierRates : [],
+                statusRules: Array.isArray(data?.statusRules) ? data.statusRules : [],
                 updatedAt: data?.updatedAt || null
             });
         }
@@ -50,8 +51,8 @@ export default async function handler(req, res) {
 
             const existingRates = Array.isArray(currentConfig?.rates) ? currentConfig.rates : [];
             const existingCourierRates = Array.isArray(currentConfig?.courierRates) ? currentConfig.courierRates : [];
+            const existingStatusRules = Array.isArray(currentConfig?.statusRules) ? currentConfig.statusRules : [];
 
-            // منع تصفير المصفوفات بالغلط، مع السماح بالتفريغ الصريح عند الحذف الكامل فقط
             const nextRates = (Array.isArray(body.rates) && (body.rates.length > 0 || body.allowEmptyRates === true))
                 ? body.rates
                 : existingRates;
@@ -60,12 +61,17 @@ export default async function handler(req, res) {
                 ? body.courierRates
                 : existingCourierRates;
 
+            const nextStatusRules = (Array.isArray(body.statusRules) && (body.statusRules.length > 0 || body.allowEmptyStatusRules === true || body.clearStatusRules === true))
+                ? body.statusRules
+                : existingStatusRules;
+
             await collection.updateOne(
                 { type: 'shipping_rates_config' },
                 {
                     $set: {
                         rates: nextRates,
                         courierRates: nextCourierRates,
+                        statusRules: nextStatusRules,
                         updatedAt: new Date()
                     }
                 },
@@ -76,7 +82,8 @@ export default async function handler(req, res) {
                 success: true,
                 message: "تم الحفظ سحابياً بنجاح",
                 ratesCount: nextRates.length,
-                courierRatesCount: nextCourierRates.length
+                courierRatesCount: nextCourierRates.length,
+                statusRulesCount: nextStatusRules.length
             });
         }
 
