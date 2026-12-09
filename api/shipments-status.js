@@ -10,35 +10,89 @@ export default async function handler(req, res) {
     if (req.method === 'OPTIONS') {
         return res.status(200).end();
     }
+
     let client;
     try {
         client = new MongoClient(uri);
         await client.connect();
         const db = client.db('safira');
-        const collection = db.collection('shipments'); // تم تصحيح اسم الكوليكشن لـ shipments
+        const collection = db.collection('shipments');
 
         if (req.method === 'POST' || req.method === 'PUT') {
             const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-            const { orderId, status, location } = body;
+            const lookupId = String(body.id || body._id || body.orderId || body.waybill || '').trim();
 
-            if (!orderId) {
+            if (!lookupId) {
                 return res.status(400).json({ success: false, message: 'مُعرف الشحنة مطلوب' });
             }
 
             const updateFields = { updatedAt: new Date() };
-            if (status) updateFields.status = status;
-            if (location) updateFields.currentLocation = location;
 
-            const result = await collection.updateOne(
-                { $or: [{ id: orderId }, { _id: orderId }] },
-                { $set: updateFields }
-            );
+            if (body.status !== undefined) updateFields.status = body.status;
+            if (body.notes !== undefined || body.note !== undefined) {
+                updateFields.notes = body.notes ?? body.note;
+            }
+            if (body.location !== undefined) updateFields.currentLocation = body.location;
+
+            // علامات دورة حياة الشحنة والمرتجعات والمخزن والتاجر
+            const booleanFields = [
+                'warehouseReceived',
+                'returnAssignedToWarehouse',
+                'warehouseApproved',
+                'assignedToMerchant',
+                'requiresWarehouseReturn'
+            ];
+            for (const key of booleanFields) {
+                if (typeof body[key] === 'boolean') {
+                    updateFields[key] = body[key];
+                }
+            }
+
+            const valueFields = [
+                'warehouseReturnStatus',
+                'receivedAt',
+                'warehouseApprovedAt',
+                'warehouseApprovedBy',
+                'warehouseReceiverName',
+                'returnAssignedBy',
+                'returnSubmittedAt',
+                'returnAssignedAt',
+                'assignedToMerchantAt',
+                'assignedToMerchantBy',
+                'appliedStatusRule'
+            ];
+            for (const key of valueFields) {
+                if (body[key] !== undefined) {
+                    updateFields[key] = body[key];
+                }
+            }
+
+            const filter = {
+                $or: [
+                    { id: lookupId },
+                    { _id: lookupId },
+                    { waybill: lookupId },
+                    { code: lookupId }
+                ]
+            };
+
+            const updateDoc = { $set: updateFields };
+
+            if (Array.isArray(body.lifecycleHistory) && body.lifecycleHistory.length > 0) {
+                updateDoc.$set.lifecycleHistory = body.lifecycleHistory;
+            }
+
+            const result = await collection.updateOne(filter, updateDoc);
 
             if (result.matchedCount === 0) {
                 return res.status(404).json({ success: false, message: 'الشحنة غير موجودة' });
             }
 
-            return res.status(200).json({ success: true, message: 'تم تحديث حالة الشحنة بنجاح' });
+            return res.status(200).json({
+                success: true,
+                message: 'تم تحديث حالة الشحنة بنجاح',
+                updatedFields: Object.keys(updateFields)
+            });
         }
 
         return res.status(405).json({ error: 'Method not allowed' });
