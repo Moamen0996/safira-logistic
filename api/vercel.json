@@ -2,9 +2,9 @@
   "version": 2,
   "rewrites": [
     { "source": "/api/rates", "destination": "/api/rates" },
-    { "source": "/api/settlements", "destination": "/api/finance?type=payouts" },
-    { "source": "/api/dues-requests", "destination": "/api/finance?type=payouts" },
-    { "source": "/api/attempt-requests", "destination": "/api/finance?type=payouts" },
+    { "source": "/api/settlements", "destination": "/api/finance?scope=settlements" },
+    { "source": "/api/dues-requests", "destination": "/api/finance?scope=dues-requests" },
+    { "source": "/api/attempt-requests", "destination": "/api/finance?scope=attempt-requests" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
