@@ -4,7 +4,6 @@ const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 
 export default async function handler(req, res) {
     // تفعيل الـ CORS
-    // تفعيل الـ CORS
     res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
@@ -54,11 +53,71 @@ export default async function handler(req, res) {
             return res.status(405).json({ success: false, message: `Method ${method} Not Allowed for rates` });
         }
 
+        const collection = db.collection('couriers');
+
         // ----------------------------------------------------
-        // 2. مسار المواقع (Locations)
+        // 2. مسار تسجيل دخول المندوب (Login) من بيانات الإدارة في MongoDB
+        // ----------------------------------------------------
+        const isLoginRequest =
+            query.action === 'login' ||
+            (req.url && (req.url.includes('/couriers/login') || req.url.includes('/courier-login')));
+
+        if (isLoginRequest) {
+            if (method !== 'POST') {
+                res.setHeader('Allow', ['POST']);
+                return res.status(405).json({ success: false, message: 'Method not allowed for login' });
+            }
+
+            const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+            const identifier = String(
+                body.phone || body.username || body.email || body.code || body.id || ''
+            ).trim();
+            const password = String(body.password || body.pin || '').trim();
+
+            if (!identifier || !password) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'يرجى إدخال رقم الهاتف (أو اسم المستخدم) وكلمة المرور'
+                });
+            }
+
+            const courier = await collection.findOne({
+                $or: [
+                    { phone: identifier },
+                    { mobile: identifier },
+                    { username: identifier },
+                    { email: identifier },
+                    { code: identifier },
+                    { id: identifier }
+                ]
+            });
+
+            if (!courier) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'بيانات المندوب غير مسجلة'
+                });
+            }
+
+            const storedPassword = String(courier.password || courier.pin || '').trim();
+            if (storedPassword && storedPassword !== password) {
+                return res.status(401).json({
+                    success: false,
+                    message: 'كلمة المرور غير صحيحة'
+                });
+            }
+
+            const { password: _removed, ...safeCourier } = courier;
+            return res.status(200).json({
+                success: true,
+                courier: safeCourier
+            });
+        }
+
+        // ----------------------------------------------------
+        // 3. مسار المواقع (Locations)
         // ----------------------------------------------------
         const isLocationsRequest = query.action === 'locations' || (req.url && req.url.includes('/locations'));
-        const collection = db.collection('couriers');
 
         if (isLocationsRequest) {
             if (method === 'GET') {
@@ -70,7 +129,7 @@ export default async function handler(req, res) {
             return res.status(405).json({ success: false, message: `Method ${method} Not Allowed for locations` });
         } else {
             // ----------------------------------------------------
-            // 3. المسار الرئيسي للـ couriers (GET و POST)
+            // 4. المسار الرئيسي للـ couriers (GET و POST)
             // ----------------------------------------------------
             if (method === 'GET') {
                 const couriers = await collection.find({}).toArray();
