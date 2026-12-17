@@ -19,6 +19,12 @@ function applyCors(req, res) {
     return false;
 }
 
+const REQUEST_SCOPES = {
+    settlements: { collection: 'settlements', prefix: 'SET', responseKey: 'settlements' },
+    'dues-requests': { collection: 'dues_requests', prefix: 'DUE', responseKey: 'duesRequests' },
+    'attempt-requests': { collection: 'attempt_requests', prefix: 'ATT', responseKey: 'attemptRequests' }
+};
+
 export default async function handler(req, res) {
     if (applyCors(req, res)) return;
 
@@ -30,6 +36,9 @@ export default async function handler(req, res) {
         ? (() => { try { return JSON.parse(req.body); } catch { return {}; } })()
         : (req.body || {});
 
+    const scopeKey = String(req.query?.scope || rawBody?.scope || '').trim();
+    const scopeCfg = REQUEST_SCOPES[scopeKey] || null;
+
     const allowedTypes = ['expenses', 'revenues', 'payouts', 'merchants'];
     const requestedType = req.query?.type || rawBody?.type;
 
@@ -39,6 +48,65 @@ export default async function handler(req, res) {
         await client.connect();
         const db = client.db('safira');
 
+        // مسارات طلبات المندوب المدمجة (settlements / dues-requests / attempt-requests)
+        if (scopeCfg) {
+            const col = db.collection(scopeCfg.collection);
+
+            if (req.method === 'GET') {
+                const filter = {};
+                if (req.query?.courierId) {
+                    filter.courierId = String(req.query.courierId);
+                }
+                const items = await col.find(filter).sort({ createdAt: -1 }).toArray();
+                return res.status(200).json({
+                    success: true,
+                    [scopeCfg.responseKey]: items,
+                    requests: items,
+                    data: items
+                });
+            }
+
+            if (req.method === 'POST') {
+                const doc = {
+                    ...rawBody,
+                    scope: scopeKey,
+                    id: rawBody?.id || `${scopeCfg.prefix}-${Date.now()}`,
+                    status: rawBody?.status || 'قيد المراجعة',
+                    createdAt: rawBody?.createdAt || new Date().toISOString()
+                };
+                await col.insertOne(doc);
+                return res.status(201).json({
+                    success: true,
+                    message: 'تم إرسال الطلب بنجاح',
+                    data: doc
+                });
+            }
+
+            if (req.method === 'PATCH' || req.method === 'PUT') {
+                const targetId = req.query?.id || rawBody?.id;
+                if (!targetId) {
+                    return res.status(400).json({ success: false, message: 'معرّف الطلب (id) مطلوب' });
+                }
+                const idConditions = [{ id: String(targetId) }];
+                if (ObjectId.isValid(String(targetId))) {
+                    idConditions.push({ _id: new ObjectId(String(targetId)) });
+                }
+                const { _id, ...safeUpdates } = rawBody || {};
+                const updated = await col.findOneAndUpdate(
+                    { $or: idConditions },
+                    { $set: { ...safeUpdates, updatedAt: new Date().toISOString() } },
+                    { returnDocument: 'after' }
+                );
+                return res.status(200).json({
+                    success: true,
+                    data: updated?.value || updated || null
+                });
+            }
+
+            return res.status(405).json({ success: false, error: 'Method not allowed' });
+        }
+
+        // مسار المالية والخزينة الأصلي
         if (req.method === 'GET') {
             if (requestedType && allowedTypes.includes(requestedType)) {
                 const items = await db.collection(requestedType).find({}).sort({ createdAt: -1 }).toArray();
@@ -80,36 +148,6 @@ export default async function handler(req, res) {
                 success: true,
                 message: 'تم الحفظ بنجاح سحابياً',
                 data: newItem
-            });
-        }
-
-        if (req.method === 'PATCH' || req.method === 'PUT') {
-            const targetId = req.query?.id || rawBody?.id;
-            if (!targetId) {
-                return res.status(400).json({ success: false, message: 'معرّف العنصر (id) مطلوب للتحديث' });
-            }
-
-            const type = allowedTypes.includes(requestedType) ? requestedType : 'payouts';
-            const idConditions = [{ id: String(targetId) }];
-            if (ObjectId.isValid(String(targetId))) {
-                idConditions.push({ _id: new ObjectId(String(targetId)) });
-            }
-
-            const { _id, ...safeUpdate } = rawBody || {};
-            const updateDoc = {
-                ...safeUpdate,
-                updatedAt: new Date()
-            };
-
-            const result = await db.collection(type).findOneAndUpdate(
-                { $or: idConditions },
-                { $set: updateDoc },
-                { returnDocument: 'after' }
-            );
-
-            return res.status(200).json({
-                success: true,
-                data: result?.value || result || null
             });
         }
 
