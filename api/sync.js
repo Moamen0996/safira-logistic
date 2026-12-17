@@ -3,11 +3,16 @@ import { MongoClient } from 'mongodb';
 const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 
 export default async function handler(req, res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
+    const origin = req?.headers?.origin;
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    if (origin) {
+        res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
 
-    if (req.method === 'OPTIONS') return res.status(200).end();
+    if (req.method === 'OPTIONS') return res.status(204).end();
 
     if (!uri) {
         return res.status(500).json({ success: false, message: 'MONGODB_URI غير مضبوط في متغيرات البيئة' });
