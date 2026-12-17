@@ -5,6 +5,7 @@
     { "source": "/api/settlements", "destination": "/api/finance?scope=settlements" },
     { "source": "/api/dues-requests", "destination": "/api/finance?scope=dues-requests" },
     { "source": "/api/attempt-requests", "destination": "/api/finance?scope=attempt-requests" },
+    { "source": "/api/courier-location", "destination": "/api/couriers?action=courier-location" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
