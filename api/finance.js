@@ -2,15 +2,25 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 
-export default async function handler(req, res) {
-    // ترويسات الـ CORS الموحدة
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+function applyCors(req, res) {
+    const origin = req?.headers?.origin;
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    if (origin) {
+        res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
 
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        res.status(204).end();
+        return true;
     }
+    return false;
+}
+
+export default async function handler(req, res) {
+    if (applyCors(req, res)) return;
 
     if (!uri) {
         return res.status(500).json({ success: false, message: 'قاعدة البيانات غير مهيأة (MONGODB_URI مفقود)' });
@@ -30,13 +40,11 @@ export default async function handler(req, res) {
         const db = client.db('safira');
 
         if (req.method === 'GET') {
-            // إذا طلب نوعاً محدداً عبر query مثل ?type=revenues
             if (requestedType && allowedTypes.includes(requestedType)) {
                 const items = await db.collection(requestedType).find({}).sort({ createdAt: -1 }).toArray();
                 return res.status(200).json(items);
             }
 
-            // الافتراضي للخزينة: جلب الإيرادات والمصروفات معاً
             const [revenues, expenses] = await Promise.all([
                 db.collection('revenues').find({}).sort({ createdAt: -1 }).toArray(),
                 db.collection('expenses').find({}).sort({ createdAt: -1 }).toArray()
@@ -63,7 +71,7 @@ export default async function handler(req, res) {
             const newItem = {
                 ...rawBody,
                 type,
-                id: `${prefix}-${Date.now()}`,
+                id: rawBody?.id || `${prefix}-${Date.now()}`,
                 createdAt: new Date()
             };
 
@@ -72,6 +80,36 @@ export default async function handler(req, res) {
                 success: true,
                 message: 'تم الحفظ بنجاح سحابياً',
                 data: newItem
+            });
+        }
+
+        if (req.method === 'PATCH' || req.method === 'PUT') {
+            const targetId = req.query?.id || rawBody?.id;
+            if (!targetId) {
+                return res.status(400).json({ success: false, message: 'معرّف العنصر (id) مطلوب للتحديث' });
+            }
+
+            const type = allowedTypes.includes(requestedType) ? requestedType : 'payouts';
+            const idConditions = [{ id: String(targetId) }];
+            if (ObjectId.isValid(String(targetId))) {
+                idConditions.push({ _id: new ObjectId(String(targetId)) });
+            }
+
+            const { _id, ...safeUpdate } = rawBody || {};
+            const updateDoc = {
+                ...safeUpdate,
+                updatedAt: new Date()
+            };
+
+            const result = await db.collection(type).findOneAndUpdate(
+                { $or: idConditions },
+                { $set: updateDoc },
+                { returnDocument: 'after' }
+            );
+
+            return res.status(200).json({
+                success: true,
+                data: result?.value || result || null
             });
         }
 
