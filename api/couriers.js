@@ -20,6 +20,33 @@ export default async function handler(req, res) {
 
         const { method, query } = req;
 
+
+// ----------------------------------------------------
+        // مسار موقع المندوب (/api/courier-location) داخل couriers.js
+        // ----------------------------------------------------
+        const isCourierLocationRequest =
+            query.action === 'courier-location' ||
+            (req.url && req.url.includes('/courier-location'));
+
+        if (isCourierLocationRequest) {
+            const locationsCollection = db.collection('courier_locations');
+
+            if (method === 'GET') {
+                const data = await locationsCollection.find({}).limit(100).toArray();
+                return res.status(200).json(data);
+            }
+
+            if (method === 'POST') {
+                const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+                await locationsCollection.insertOne({ ...body, updatedAt: new Date() });
+                return res.status(200).json({ success: true });
+            }
+
+            res.setHeader('Allow', ['GET', 'POST', 'OPTIONS']);
+            return res.status(405).json({ success: false, message: 'Method not allowed' });
+        }
+
+        
         // ----------------------------------------------------
         // 1. مسار الأسعار والعمولات (Rates) المدمج لتجنب خطأ 404
         // ----------------------------------------------------
