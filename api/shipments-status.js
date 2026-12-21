@@ -1,10 +1,10 @@
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 
 const uri = process.env.MONGODB_URI || process.env.MONGO_URL;
 
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, DELETE');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
     if (req.method === 'OPTIONS') {
@@ -18,9 +18,9 @@ export default async function handler(req, res) {
         const db = client.db('safira');
         const collection = db.collection('shipments');
 
-        if (req.method === 'POST' || req.method === 'PUT') {
+        if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
             const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-            const lookupId = String(body.id || body._id || body.orderId || body.waybill || '').trim();
+            const lookupId = String(body.id || body._id || body.orderId || body.waybill || body.code || '').trim();
 
             if (!lookupId) {
                 return res.status(400).json({ success: false, message: 'مُعرف الشحنة مطلوب' });
@@ -67,14 +67,16 @@ export default async function handler(req, res) {
                 }
             }
 
-            const filter = {
-                $or: [
-                    { id: lookupId },
-                    { _id: lookupId },
-                    { waybill: lookupId },
-                    { code: lookupId }
-                ]
-            };
+            const orFilters = [
+                { id: lookupId },
+                { waybill: lookupId },
+                { code: lookupId },
+                { _id: lookupId }
+            ];
+            if (ObjectId.isValid(lookupId) && String(new ObjectId(lookupId)) === lookupId) {
+                orFilters.push({ _id: new ObjectId(lookupId) });
+            }
+            const filter = { $or: orFilters };
 
             const updateDoc = { $set: updateFields };
 
@@ -97,7 +99,7 @@ export default async function handler(req, res) {
 
         return res.status(405).json({ error: 'Method not allowed' });
     } catch (error) {
-        console.error("Shipment Status Error:", error);
+        console.error('Shipment Status Error:', error);
         return res.status(500).json({ success: false, message: 'خطأ في الخادم' });
     } finally {
         if (client) await client.close();
