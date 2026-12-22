@@ -53,13 +53,15 @@ export default async function handler(req, res) {
 
             if (body.status !== undefined) updateFields.status = body.status;
 
-            const reasonValue = body.statusReason ?? body.reason ?? body.notes ?? body.note ?? body.statusNote;
-            if (reasonValue !== undefined) {
-                updateFields.notes = body.notes ?? reasonValue;
-                updateFields.statusReason = body.statusReason ?? reasonValue;
-                updateFields.reason = body.reason ?? reasonValue;
-                updateFields.statusNote = body.statusNote ?? reasonValue;
-            }
+           const reasonValue = body.statusReason ?? body.reason ?? body.statusNote ?? body.note;
+if (reasonValue !== undefined) {
+    updateFields.statusReason = body.statusReason ?? reasonValue;
+    updateFields.reason = body.reason ?? reasonValue;
+    updateFields.statusNote = body.statusNote ?? reasonValue;
+    if (body.notes !== undefined) {
+        updateFields.notes = body.notes;
+    }
+}
 
             if (body.location !== undefined) updateFields.currentLocation = body.location;
 
