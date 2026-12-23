@@ -137,18 +137,21 @@ if (reasonValue !== undefined) {
 
             const result = await collection.updateOne(filter, updateDoc);
 
-            if (result.matchedCount === 0) {
-                return res.status(404).json({ success: false, message: 'الشحنة غير موجودة' });
-            }
+          
 
-            await syncCentral();
-
-            return res.status(200).json({
-                success: true,
-                message: 'تم تحديث حالة الشحنة بنجاح',
-                updatedFields: Object.keys(updateFields)
-            });
+           if (result.matchedCount === 0) {
+            return res.status(404).json({ success: false, message: 'الشحنة غير موجودة' });
         }
+
+        const updatedDoc = await collection.findOne(filter);
+        await syncCentral();
+
+        return res.status(200).json({
+            success: true,
+            message: 'تم تحديث حالة الشحنة بنجاح',
+            updatedFields: Object.keys(updateFields),
+            shipment: updatedDoc
+        });
 
         return res.status(405).json({ error: 'Method not allowed' });
     } catch (error) {
