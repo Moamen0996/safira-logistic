@@ -1,13 +1,13 @@
 {
   "version": 2,
   "rewrites": [
+    { "source": "/api/shipments-status", "destination": "/api/shipments-status" },
     { "source": "/api/shipments/:id", "destination": "/api/shipments?id=:id" },
     { "source": "/api/rates", "destination": "/api/rates" },
     { "source": "/api/settlements", "destination": "/api/finance?scope=settlements" },
     { "source": "/api/dues-requests", "destination": "/api/finance?scope=dues-requests" },
     { "source": "/api/attempt-requests", "destination": "/api/finance?scope=attempt-requests" },
     { "source": "/api/courier-location", "destination": "/api/couriers?action=courier-location" },
-    { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [
@@ -16,7 +16,8 @@
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET,OPTIONS,PATCH,DELETE,POST,PUT" },
-        { "key": "Access-Control-Allow-Headers", "value": "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization" }
+        { "key": "Access-Control-Allow-Headers", "value": "X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization" },
+        { "key": "Access-Control-Max-Age", "value": "86400" }
       ]
     }
   ]
